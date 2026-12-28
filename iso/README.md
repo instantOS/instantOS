@@ -111,33 +111,32 @@ design and installation testing.
 The release workflow builds the live and offline ISOs on separate runners, using
 one shared build timestamp. Both verified ISOs are transferred to a publishing
 job through temporary GitHub Actions artifacts. Pushes to `release`, and manual
-runs with `create_release` enabled, publish them to the public
-[GitLab package-hosting project](https://gitlab.com/instantos/instantos-releases).
-GitHub releases contain the release notes, SHA256 hashes, GitLab download
-links, and a small `build.json` attachment. ISOs are hosted only in GitLab’s
-Package Registry; no GitLab releases are created.
+runs with `create_release` enabled, upload the two ISOs, their SHA256 files, and
+a `build.txt` marker to the public
+[SourceForge project](https://sourceforge.net/projects/instantos/files/isos/)
+in a per-build directory under `/isos/`. GitHub releases contain the release
+notes, SHA256 hashes, direct SourceForge download links, and a small `build.json`
+attachment.
 
 Repository settings under **Secrets and variables → Actions**:
 
-- Secret **`GITLAB_TOKEN`**: a fine-grained personal access token scoped to the
-  release project with **Project: Read** and **Package: Read and Create** permissions.
-  Release and Delete permissions are not needed.
-  A legacy personal access token with `api` scope also works; a deploy token
-  is not supported by the publisher’s project and package-metadata API calls.
-  Renew the token before its expiry date.
-- Variable **`GITLAB_PROJECT_ID`**: `89059216`.
+- Secret **`SOURCEFORGE_SSH_KEY`**: an unencrypted SSH private key belonging to
+  a SourceForge account with release access to the `instantos` project.
+- Optional variable **`SOURCEFORGE_USERNAME`**: the SourceForge account name.
+  The workflow defaults to `paperbenni` when the variable is unset.
 
-The GitLab project must be public, have its package registry enabled, and allow
-anonymous package downloads. No GitLab repository initialization, GitLab CI
-runners or paid subscription are needed.
-
-`iso/publish-gitlab.py` uploads the two ISOs, generated SHA256 files, and
-`build.json` as a generic package named `instantos-iso`, versioned as
-`build-<workflow run number>-<attempt>`. It checks both ISO sizes against the
-5 GiB per-file limit before any upload, then verifies the stored sizes and
-SHA256 hashes through the GitLab API and checks anonymous download access.
-Only after all checks succeed does it write local release notes and `build.json`
-for `iso/publish-github.py`. That script attaches the manifest to a draft GitHub
+`iso/publish-sourceforge.py` uploads both ISOs over SFTP into a staging
+directory, verifies the remote sizes and checksums, then renames the staging
+directory to `build-<workflow run number>-<attempt>` so the pair is published
+atomically. Download links use the direct
+`https://downloads.sourceforge.net/project/instantos/isos/...` endpoint, which
+redirects straight to a mirror without an interstitial download page. The
+publisher checks public direct downloads for every uploaded file and keeps the
+latest build plus two previous builds (`KEEP_BUILDS = 3`). Retrying the same
+build reuses a verified existing directory; conflicting files require a new
+attempt, and interrupted `pending` uploads are discarded on the next run. Only
+after all checks succeed does it write local release notes and `build.json` for
+`iso/publish-github.py`. That script attaches the manifest to a draft GitHub
 release, then publishes it as latest. A failed build or upload leaves the
 previous latest GitHub release intact. Tags include both the workflow run number
 and attempt: `v<date>-<run>-<attempt>`.
@@ -148,22 +147,19 @@ Download discovery:
 - [Latest build metadata](https://github.com/instantOS/instantOS/releases/latest/download/build.json)
 
 The metadata contains `live.url`, `offline.url`, and their `sha256Url` fields,
-which point directly to immutable, build-specific GitLab package files.
+which point directly to build-specific SourceForge files.
 
-Publication is serialized with the workflow's `gitlab-iso-release` concurrency
-group. Older workflow runs or attempts cannot replace a newer published GitHub
-release. Previous GitHub releases and GitLab packages are kept; the publisher
-never deletes them. Retrying the same
-build skips files whose stored sizes and SHA256 hashes match and uploads only
-missing files. Conflicting or duplicate files require a new build attempt,
-which GitHub Actions reruns provide automatically. Incomplete uploads are kept
-and can be removed manually if desired.
+Publication is serialized with the workflow's `sourceforge-iso-release`
+concurrency group. Older workflow runs or attempts cannot replace a newer
+published GitHub release. Previous GitHub releases remain; older GitLab package
+builds from before the SourceForge migration are left untouched. The publisher
+prunes SourceForge builds older than `KEEP_BUILDS` and refuses to delete
+unexpected remote content.
 
 The website fetches the latest GitHub `build.json` during its build and uses its
-verified package URLs, checksums, version, and sizes. If fetching fails, cached
-package links remain valid because old builds are retained; a fresh site build
-falls back to the GitHub release page. Rebuild the website to pick up a new release.
+verified direct download URLs, checksums, version, and sizes. If fetching fails,
+the cached release metadata is kept; a fresh site build falls back to the GitHub
+release page. Rebuild the website to pick up a new release.
 
-The previous SourceForge publisher and its tests remain available for historical
-reference, but the workflow no longer uploads there or needs SourceForge secrets.
-Existing SourceForge files are not changed by this migration.
+`iso/publish-gitlab.py` and its tests remain available for historical reference,
+but the workflow no longer uploads there or needs GitLab secrets.

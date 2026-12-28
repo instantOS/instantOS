@@ -27,11 +27,10 @@ jobs:
         id: version
         env:
           PUBLISH: ${{ github.ref_name == 'release' || inputs.create_release }}
-          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
-          GITLAB_PROJECT_ID: ${{ vars.GITLAB_PROJECT_ID }}
+          SOURCEFORGE_SSH_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
         run: |
-          if [[ "$PUBLISH" == true && ( -z "$GITLAB_TOKEN" || -z "$GITLAB_PROJECT_ID" ) ]]; then
-            echo 'Set the GITLAB_TOKEN secret and GITLAB_PROJECT_ID variable before publishing.' >&2
+          if [[ "$PUBLISH" == true && -z "$SOURCEFORGE_SSH_KEY" ]]; then
+            echo 'Set the SOURCEFORGE_SSH_KEY secret before publishing.' >&2
             exit 1
           fi
           epoch="$(date +%s)"
@@ -109,40 +108,44 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish ISOs to GitLab and announce on GitHub
+    name: Publish ISOs to SourceForge and announce on GitHub
     needs: [prepare, build-iso, build-offline]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-26.04
     # Serialize promotion; an older build must never replace a newer one.
     concurrency:
-      group: gitlab-iso-release
+      group: sourceforge-iso-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+      - name: Install SFTP client dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-paramiko
       - name: Test package upload and release publication
-        run: python3 -m unittest discover -s iso/tests -p 'test_publish_git*.py' -v
+        run: /usr/bin/python3 -m unittest discover -s iso/tests -p 'test_publish_*.py' -v
       - name: Download verified ISOs
         uses: actions/download-artifact@v8
         with:
           pattern: instantos-iso-*
           merge-multiple: true
           path: iso/artifacts
-      - name: Upload and verify GitLab package
-        id: gitlab
+      - name: Upload and verify SourceForge files
+        id: sourceforge
         env:
-          GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
-          GITLAB_PROJECT_ID: ${{ vars.GITLAB_PROJECT_ID }}
+          SOURCEFORGE_USERNAME: ${{ vars.SOURCEFORGE_USERNAME || 'paperbenni' }}
+          SOURCEFORGE_SSH_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
           ISO_VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
         run: |
-          python3 iso/publish-gitlab.py \
+          /usr/bin/python3 iso/publish-sourceforge.py \
             "iso/artifacts/instantos-${ISO_VERSION}-x86_64.iso" \
             "iso/artifacts/instantos-${ISO_VERSION}-offline.iso" \
             "build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
             --version "$ISO_VERSION" --commit "$GITHUB_SHA" \
             --epoch "$SOURCE_DATE_EPOCH" --notes release-notes.md
-      - name: Publish GitHub release with GitLab download links
-        if: steps.gitlab.outputs.published == 'true'
+      - name: Publish GitHub release with SourceForge download links
+        if: steps.sourceforge.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
