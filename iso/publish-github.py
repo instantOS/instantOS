@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Announce verified SourceForge downloads through GitHub Releases."""
+"""Announce verified Internet Archive downloads through GitHub Releases."""
 
 import argparse
 import json

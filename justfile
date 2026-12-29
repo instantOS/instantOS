@@ -70,7 +70,7 @@ build-iso-offline-docker *FLAGS="":
 build-iso-offline-native *FLAGS="":
     "{{ justfile_directory() }}/iso/build.sh" --offline {{ FLAGS }}
 
-# Discover the latest live ISO through GitHub and download it from SourceForge
+# Discover the latest live ISO through GitHub and download it from the Internet Archive
 download-iso:
     #!/usr/bin/env bash
     set -eo pipefail

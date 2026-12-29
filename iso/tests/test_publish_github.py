@@ -29,7 +29,7 @@ class PublishTests(unittest.TestCase):
                 }
             )
         )
-        self.notes.write_text("Verified GitLab download links")
+        self.notes.write_text("Verified Internet Archive download links")
         self.calls = []
         self.releases = []
 

@@ -27,10 +27,12 @@ This repo contains utilities used all around instantOS, but for a proper README 
 
 Download the live or offline ISO and its SHA256 checksum from the
 [latest GitHub release](https://github.com/instantOS/instantOS/releases/latest).
-The release notes link directly to the files on SourceForge.
+The release notes link directly to the files on the Internet Archive, with
+SourceForge available as a mirror.
 
 Previous builds are kept available. GitHub releases contain release notes and
-direct SourceForge download links; the ISOs are hosted on SourceForge.
+direct Internet Archive download links; the ISOs are hosted on the Internet
+Archive with a SourceForge mirror.
 See the [download page](https://instantos.io/download) for installation instructions.
 
 ## Try instantOS in Google Colab *(Experimental)*

@@ -112,14 +112,26 @@ The release workflow builds the live and offline ISOs on separate runners, using
 one shared build timestamp. Both verified ISOs are transferred to a publishing
 job through temporary GitHub Actions artifacts. Pushes to `release`, and manual
 runs with `create_release` enabled, upload the two ISOs, their SHA256 files, and
-a `build.txt` marker to the public
-[SourceForge project](https://sourceforge.net/projects/instantos/files/isos/)
-in a per-build directory under `/isos/`. GitHub releases contain the release
-notes, SHA256 hashes, direct SourceForge download links, and a small `build.json`
+a `build.txt` marker to both:
+
+- **Internet Archive (primary):** an item per build named
+  `instantos-iso-build-<workflow run number>-<attempt>` in the
+  `open_source_software` community collection, with direct archival download
+  links at `https://archive.org/download/<item>/<file>`.
+- **SourceForge (mirror):** a per-build directory under
+  `/home/frs/project/instantos/isos/build-<run>-<attempt>/`, listed at
+  `https://sourceforge.net/projects/instantos/files/isos/build-<run>-<attempt>/`.
+  SourceForge's browser links go through its download page, while command-line
+  clients can still use the direct `downloads.sourceforge.net` URLs.
+
+GitHub releases contain the release notes, SHA256 hashes, primary Internet
+Archive download links, a SourceForge mirror link, and a small `build.json`
 attachment.
 
 Repository settings under **Secrets and variables → Actions**:
 
+- Secret **`IA_ACCESS_KEY`** and secret **`IA_SECRET_KEY`**: Internet Archive
+  IA-S3 API keys from <https://archive.org/account/s3.php>.
 - Secret **`SOURCEFORGE_SSH_KEY`**: an unencrypted SSH private key belonging to
   a SourceForge account with release access to the `instantos` project.
 - Optional variable **`SOURCEFORGE_USERNAME`**: the SourceForge account name.
@@ -127,15 +139,16 @@ Repository settings under **Secrets and variables → Actions**:
 
 `iso/publish-sourceforge.py` uploads both ISOs over SFTP into a staging
 directory, verifies the remote sizes and checksums, then renames the staging
-directory to `build-<workflow run number>-<attempt>` so the pair is published
-atomically. Download links use the direct
-`https://downloads.sourceforge.net/project/instantos/isos/...` endpoint, which
-redirects straight to a mirror without an interstitial download page. The
-publisher checks public direct downloads for every uploaded file and keeps the
-latest build plus two previous builds (`KEEP_BUILDS = 3`). Retrying the same
-build reuses a verified existing directory; conflicting files require a new
-attempt, and interrupted `pending` uploads are discarded on the next run. Only
-after all checks succeed does it write local release notes and `build.json` for
+directory to the build directory atomically. It verifies public file downloads
+and keeps the latest build plus two previous builds (`KEEP_BUILDS = 3`).
+Retrying the same build reuses a verified existing directory; conflicting files
+require a new attempt, and interrupted `pending` uploads are discarded on the
+next run.
+
+`iso/publish-internetarchive.py` uploads the same files to the Internet Archive
+item, resumes missing files on retry, verifies remote sizes and MD5 hashes,
+checks public direct downloads, prunes items older than `KEEP_BUILDS`, and only
+then writes the final `release-notes.md` and `build.json` for
 `iso/publish-github.py`. That script attaches the manifest to a draft GitHub
 release, then publishes it as latest. A failed build or upload leaves the
 previous latest GitHub release intact. Tags include both the workflow run number
@@ -147,19 +160,18 @@ Download discovery:
 - [Latest build metadata](https://github.com/instantOS/instantOS/releases/latest/download/build.json)
 
 The metadata contains `live.url`, `offline.url`, and their `sha256Url` fields,
-which point directly to build-specific SourceForge files.
+which point directly to build-specific Internet Archive files, plus
+`mirrorUrl` pointing to the SourceForge mirror directory.
 
-Publication is serialized with the workflow's `sourceforge-iso-release`
-concurrency group. Older workflow runs or attempts cannot replace a newer
-published GitHub release. Previous GitHub releases remain; older GitLab package
-builds from before the SourceForge migration are left untouched. The publisher
-prunes SourceForge builds older than `KEEP_BUILDS` and refuses to delete
-unexpected remote content.
+Publication is serialized with the workflow's `iso-release` concurrency group.
+Older workflow runs or attempts cannot replace a newer published GitHub release.
+Previous GitHub releases remain; older GitLab package builds from before the
+Internet Archive/SourceForge migration are left untouched.
 
 The website fetches the latest GitHub `build.json` during its build and uses its
-verified direct download URLs, checksums, version, and sizes. If fetching fails,
-the cached release metadata is kept; a fresh site build falls back to the GitHub
-release page. Rebuild the website to pick up a new release.
+verified direct download URLs, checksums, version, sizes, and mirror link. If
+fetching fails, the cached release metadata is kept; a fresh site build falls
+back to the GitHub release page. Rebuild the website to pick up a new release.
 
 `iso/publish-gitlab.py` and its tests remain available for historical reference,
 but the workflow no longer uploads there or needs GitLab secrets.

@@ -28,10 +28,18 @@ jobs:
         env:
           PUBLISH: ${{ github.ref_name == 'release' || inputs.create_release }}
           SOURCEFORGE_SSH_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
+          IA_ACCESS_KEY: ${{ secrets.IA_ACCESS_KEY }}
+          IA_SECRET_KEY: ${{ secrets.IA_SECRET_KEY }}
         run: |
-          if [[ "$PUBLISH" == true && -z "$SOURCEFORGE_SSH_KEY" ]]; then
-            echo 'Set the SOURCEFORGE_SSH_KEY secret before publishing.' >&2
-            exit 1
+          if [[ "$PUBLISH" == true ]]; then
+            missing=()
+            [[ -n "$SOURCEFORGE_SSH_KEY" ]] || missing+=("SOURCEFORGE_SSH_KEY")
+            [[ -n "$IA_ACCESS_KEY" ]] || missing+=("IA_ACCESS_KEY")
+            [[ -n "$IA_SECRET_KEY" ]] || missing+=("IA_SECRET_KEY")
+            if (( ${#missing[@]} )); then
+              echo "Set GitHub Actions secrets before publishing: ${missing[*]}" >&2
+              exit 1
+            fi
           fi
           epoch="$(date +%s)"
           {
@@ -108,20 +116,22 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish ISOs to SourceForge and announce on GitHub
+    name: Publish ISOs to Internet Archive and SourceForge
     needs: [prepare, build-iso, build-offline]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-26.04
     # Serialize promotion; an older build must never replace a newer one.
     concurrency:
-      group: sourceforge-iso-release
+      group: iso-release
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
-      - name: Install SFTP client dependency
+      - name: Install publishing dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes python3-paramiko
+          sudo apt-get install --yes python3-paramiko python3-venv
+          python3 -m venv /tmp/ia-venv
+          /tmp/ia-venv/bin/pip install --quiet internetarchive==5.13.0
       - name: Test package upload and release publication
         run: /usr/bin/python3 -m unittest discover -s iso/tests -p 'test_publish_*.py' -v
       - name: Download verified ISOs
@@ -130,7 +140,7 @@ jobs:
           pattern: instantos-iso-*
           merge-multiple: true
           path: iso/artifacts
-      - name: Upload and verify SourceForge files
+      - name: Upload and verify SourceForge mirror files
         id: sourceforge
         env:
           SOURCEFORGE_USERNAME: ${{ vars.SOURCEFORGE_USERNAME || 'paperbenni' }}
@@ -143,9 +153,26 @@ jobs:
             "iso/artifacts/instantos-${ISO_VERSION}-offline.iso" \
             "build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
             --version "$ISO_VERSION" --commit "$GITHUB_SHA" \
-            --epoch "$SOURCE_DATE_EPOCH" --notes release-notes.md
-      - name: Publish GitHub release with SourceForge download links
+            --epoch "$SOURCE_DATE_EPOCH" \
+            --notes /tmp/sourceforge-notes.md --metadata /tmp/sourceforge.json
+      - name: Upload and verify Internet Archive item
+        id: internetarchive
         if: steps.sourceforge.outputs.published == 'true'
+        env:
+          IA_ACCESS_KEY: ${{ secrets.IA_ACCESS_KEY }}
+          IA_SECRET_KEY: ${{ secrets.IA_SECRET_KEY }}
+          ISO_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+        run: |
+          /tmp/ia-venv/bin/python iso/publish-internetarchive.py \
+            "iso/artifacts/instantos-${ISO_VERSION}-x86_64.iso" \
+            "iso/artifacts/instantos-${ISO_VERSION}-offline.iso" \
+            "build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
+            --version "$ISO_VERSION" --commit "$GITHUB_SHA" \
+            --epoch "$SOURCE_DATE_EPOCH" \
+            --notes release-notes.md --metadata build.json
+      - name: Publish GitHub release with Internet Archive download links
+        if: steps.sourceforge.outputs.published == 'true' && steps.internetarchive.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
